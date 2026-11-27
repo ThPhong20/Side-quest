@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pair an Ubuntu desktop with an iPad for text and image clipboard transfers."""
+"""Pair a Linux desktop with another device for text and image clipboard transfers."""
 
 import argparse
 import ctypes
@@ -19,7 +19,7 @@ LIMIT = 256 * 1024
 IMAGE_LIMIT = 10 * 1024 * 1024
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 TEXT_TYPE = "text/plain; charset=utf-8"
-PEERS = {"ubuntu": "ipad", "ipad": "ubuntu"}
+PEERS = {"ubuntu": "device", "device": "ubuntu"}
 
 
 def pairing_qr(link):
@@ -91,13 +91,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401, b"Open the pairing link printed by Ubuntu.")
             return None
         peer = self.path.removeprefix("/clipboard/")
-        if self.path != f"/clipboard/{peer}" or peer not in PEERS:
+        if self.path != f"/clipboard/{peer}" or (peer not in PEERS and peer != "ipad"):
             self.reply(404)
             return None
         if peer == "ubuntu" and self.server.native:
             self.reply(409, b"Ubuntu is using its system clipboard in this session.")
             return None
-        return peer
+        return "device" if peer == "ipad" else peer
 
     def do_GET(self):
         if self.path == "/":
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             address = IPv4Address(self.path.removeprefix("/pairing-qr/"))
             with self.server.lock:
-                qr = pairing_qr(f"http://{address}:{port}/#ipad/{self.server.token}")
+                qr = pairing_qr(f"http://{address}:{port}/#device/{self.server.token}")
         except ValueError:
             self.reply(400)
         except OSError:
@@ -266,7 +266,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--native", action="store_true", help="use wl-clipboard on Ubuntu")
     parser.add_argument("--pairing-file", type=Path, help="read a persistent pairing token from this file")
-    parser.add_argument("--watch-wifi", action="store_true", help="open the iPad pairing page when Wi-Fi changes")
+    parser.add_argument("--watch-wifi", action="store_true", help="open the device pairing page when Wi-Fi changes")
     parser.add_argument("--cert", help="PEM certificate for HTTPS")
     parser.add_argument("--key", help="PEM private key for HTTPS")
     args = parser.parse_args()
@@ -294,7 +294,7 @@ def main():
             if not args.native:
                 desktop = "127.0.0.1" if scheme == "http" and args.bind == "0.0.0.0" else address
                 print(f"Ubuntu: {scheme}://{desktop or 'UBUNTU-IP'}:{port}/#ubuntu/{bridge.token}", flush=True)
-            print(f"iPad:   {scheme}://{address or 'UBUNTU-IP'}:{port}/#ipad/{bridge.token}", flush=True)
+            print(f"Device: {scheme}://{address or 'UBUNTU-IP'}:{port}/#device/{bridge.token}", flush=True)
             if scheme == "http":
                 print("HTTP sends clipboard content unencrypted. Use a trusted network.", flush=True)
             print("Press Ctrl+C to stop.", flush=True)

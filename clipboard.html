@@ -27,8 +27,8 @@
   <h1>Clipboard Link</h1>
   <p id="directions">Open the pairing link printed by Ubuntu.</p>
   <section id="pairing" hidden>
-    <img id="pair-qr" alt="QR code for the iPad pairing link" hidden>
-    <label for="pair-link">iPad pairing link</label>
+    <img id="pair-qr" alt="QR code for the device pairing link" hidden>
+    <label for="pair-link">Device pairing link</label>
     <input id="pair-link" type="text" readonly>
     <button id="copy-link">Copy link</button>
   </section>
@@ -71,8 +71,8 @@
     document.querySelector('#transfer').hidden = true;
     document.querySelector('#pairing').hidden = false;
     document.querySelector('#directions').textContent =
-      'Connect your iPad to the same Wi-Fi, then scan this code with the Camera app.';
-    link.value = 'http://' + token + ':' + (location.port || '80') + '/#ipad/' + pairingToken;
+      'Connect the other device to the same network, then scan this code or open the link.';
+    link.value = 'http://' + token + ':' + (location.port || '80') + '/#device/' + pairingToken;
     fetch('/pairing-qr/' + token, {headers: {Authorization: 'Bearer ' + pairingToken}})
       .then(response => {
         if (!response.ok) throw new Error('QR code unavailable');
@@ -86,7 +86,7 @@
       })
       .catch(() => {
         document.querySelector('#directions').textContent =
-          'Open this link on an iPad connected to the same Wi-Fi.';
+          'Open this link on the other device on the same network.';
       });
     document.querySelector('#copy-link').onclick = async () => {
       try {
@@ -97,8 +97,8 @@
         status.textContent = 'Copy the selected link.';
       }
     };
-  } else if (['ubuntu', 'ipad'].includes(device) && /^[A-Za-z0-9_-]{32}$/.test(token || '')) {
-    const other = device === 'ubuntu' ? 'iPad' : 'Ubuntu';
+  } else if (['ubuntu', 'device', 'ipad'].includes(device) && /^[A-Za-z0-9_-]{32}$/.test(token || '')) {
+    const other = device === 'ubuntu' ? 'other device' : 'Ubuntu';
     document.querySelector('#directions').textContent =
       'Paste text or an image, choose a photo, or receive from ' + other + '.';
     send.textContent = 'Send to ' + other;
