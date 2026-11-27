@@ -2,6 +2,10 @@
 
 Send clipboard text and images between a Linux desktop and an iPad over a local network. Pair by scanning a QR code with the iPad Camera, then transfer in either direction in Safari.
 
+## Why I built it
+
+When I study with YouTube on Linux, I often want to put a screenshot from the video into my notes on my iPad. Having to open a separate file-sharing app every time interrupted my studying. I built Clipboard Link so I can copy a screenshot on Linux, receive it in Safari, and add it to my notes without installing a separate app on the iPad.
+
 ## Run on Ubuntu
 
 Install the desktop dependencies:
