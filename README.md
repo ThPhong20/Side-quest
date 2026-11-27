@@ -6,6 +6,15 @@ Send clipboard text and images between a Linux or Windows desktop and any phone,
 
 When I study with YouTube on Linux, I often want to put a screenshot from the video into my notes on my iPad. Having to open a separate file-sharing app every time interrupted my studying. I built Clipboard Link so I can copy a screenshot on Linux, receive it in Safari, and add it to my notes without installing a separate app on the iPad.
 
+## Get the code
+
+Clone the repository and enter the project folder before running the Ubuntu or Windows setup commands:
+
+```sh
+git clone https://github.com/ThPhong20/Side-quest.git
+cd Side-quest
+```
+
 ## Run on Ubuntu
 
 Install the desktop dependencies:
