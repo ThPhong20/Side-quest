@@ -25,7 +25,7 @@
 </style>
 <main>
   <h1>Clipboard Link</h1>
-  <p id="directions">Open the pairing link printed by Ubuntu.</p>
+  <p id="directions">Open the pairing link shown on the host computer.</p>
   <section id="pairing" hidden>
     <img id="pair-qr" alt="QR code for the device pairing link" hidden>
     <label for="pair-link">Device pairing link</label>
@@ -98,7 +98,7 @@
       }
     };
   } else if (['ubuntu', 'device', 'ipad'].includes(device) && /^[A-Za-z0-9_-]{32}$/.test(token || '')) {
-    const other = device === 'ubuntu' ? 'other device' : 'Ubuntu';
+    const other = device === 'ubuntu' ? 'other device' : '__DESKTOP_OS__';
     document.querySelector('#directions').textContent =
       'Paste text or an image, choose a photo, or receive from ' + other + '.';
     send.textContent = 'Send to ' + other;

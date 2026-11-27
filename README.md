@@ -1,6 +1,6 @@
 # Clipboard Link
 
-Send clipboard text and images between a Linux desktop and any phone, tablet, or computer with a compatible web browser on the same local network. Scan a QR code or open the pairing link, then transfer in either direction.
+Send clipboard text and images between a Linux or Windows desktop and any phone, tablet, or computer with a compatible web browser on the same local network. Scan a QR code or open the pairing link, then transfer in either direction.
 
 ## Why I built it
 
@@ -21,9 +21,23 @@ python3 clipboardSync.py --native
 
 Without `--native`, the program prints separate browser links for Linux and the other device. Use those pages to send and receive manually. This mode works without `wl-clipboard`.
 
+## Run on Windows
+
+Install Python 3.10 or later with the Windows Python launcher. From the project folder, run:
+
+```bat
+py -3 -m pip install -r requirements-windows.txt
+start-windows.cmd
+```
+
+After installing the dependencies, you can double-click **start-windows.cmd**. It uses Windows PowerShell to read and write the Windows clipboard and opens the QR code in your default browser. If Windows Firewall prompts for access, allow it on a trusted **Private** network. Keep the launcher window open while transferring.
+
+Copy text or an image on Windows, then select **Receive from Windows** on the paired device. Select **Send to Windows** to put text or an image directly on the PC's clipboard. Windows clipboard images are transferred as PNG. For launch at sign-in, place a shortcut to **start-windows.cmd** in the folder opened by `shell:startup`.
+
 ## Options
 
-- `--watch-wifi` opens the pairing page in your default browser when the Wi-Fi connection or its IPv4 address changes. It uses NetworkManager (`nmcli`) and GIO (`gio`).
+- `--open-pairing` opens the pairing page in your default browser when the bridge starts.
+- `--watch-wifi` opens the pairing page when the Wi-Fi connection or its IPv4 address changes on Linux. It uses NetworkManager (`nmcli`) and GIO (`gio`).
 - `--pairing-file PATH` reuses a token across runs. Create a private file with `(umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > pairing-token)`. Keep that file outside anything you publish.
 - `--bind ADDRESS` and `--port PORT` select the listening address and port. The defaults are all IPv4 interfaces and port 8765.
 - `--cert PATH --key PATH` serve HTTPS with your own certificate. Use the printed pairing URL for HTTPS. Direct image copying requires a browser with Clipboard API support and a trusted HTTPS connection on the receiving device.

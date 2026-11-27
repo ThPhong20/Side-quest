@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Pair a Linux desktop with another device for text and image clipboard transfers."""
+"""Pair a Linux or Windows desktop with another device for clipboard transfers."""
 
 import argparse
 import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 from ipaddress import IPv4Address, IPv4Interface
 from pathlib import Path
 import re
@@ -14,15 +15,26 @@ import ssl
 import subprocess
 import sys
 from threading import Event, Lock, Thread
+import webbrowser
+
+from windows_clipboard import WindowsClipboard
 
 LIMIT = 256 * 1024
 IMAGE_LIMIT = 10 * 1024 * 1024
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 TEXT_TYPE = "text/plain; charset=utf-8"
 PEERS = {"ubuntu": "device", "device": "ubuntu"}
+WINDOWS = sys.platform == "win32"
+DESKTOP = "Windows" if WINDOWS else "Ubuntu"
 
 
 def pairing_qr(link):
+    if WINDOWS:
+        import qrcode
+        from qrcode.image.svg import SvgPathFillImage
+
+        return qrcode.make(link, image_factory=SvgPathFillImage).to_string()
+
     class QRCode(ctypes.Structure):
         _fields_ = [("version", ctypes.c_int), ("width", ctypes.c_int),
                     ("data", ctypes.POINTER(ctypes.c_ubyte))]
@@ -57,9 +69,12 @@ class Bridge(ThreadingHTTPServer):
     def __init__(self, address, native, token=None):
         self.token = token if token is not None else secrets.token_urlsafe(24)
         self.native = native
+        self.windows_clipboard = WindowsClipboard() if native and WINDOWS else None
         self.inbox = {}
         self.lock = Lock()
-        self.page = Path(__file__).with_name("clipboard.html").read_bytes()
+        self.page = Path(__file__).with_name("clipboard.html").read_bytes().replace(
+            b"__DESKTOP_OS__", DESKTOP.encode("ascii")
+        )
         super().__init__(address, Handler)
 
 
@@ -88,14 +103,14 @@ class Handler(BaseHTTPRequestHandler):
     def peer(self):
         token = self.headers.get("Authorization", "").encode()
         if not secrets.compare_digest(token, f"Bearer {self.server.token}".encode()):
-            self.reply(401, b"Open the pairing link printed by Ubuntu.")
+            self.reply(401, b"Open the pairing link shown on the host computer.")
             return None
         peer = self.path.removeprefix("/clipboard/")
         if self.path != f"/clipboard/{peer}" or (peer not in PEERS and peer != "ipad"):
             self.reply(404)
             return None
         if peer == "ubuntu" and self.server.native:
-            self.reply(409, b"Ubuntu is using its system clipboard in this session.")
+            self.reply(409, f"{DESKTOP} is using its system clipboard in this session.".encode())
             return None
         return "device" if peer == "ipad" else peer
 
@@ -109,7 +124,18 @@ class Handler(BaseHTTPRequestHandler):
         peer = self.peer()
         if peer is None:
             return
-        if self.server.native:
+        if self.server.windows_clipboard:
+            try:
+                with self.server.lock:
+                    payload = self.server.windows_clipboard.read()
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                self.reply(503, b"Could not read the Windows clipboard. Try again.")
+                return
+            if payload is None:
+                self.reply(204)
+                return
+            mime, data = payload
+        elif self.server.native:
             try:
                 formats = subprocess.run(
                     ["wl-paste", "--list-types"],
@@ -144,10 +170,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
             return
         if self.path == "/pairing":
-            wifi = wifi_connection()
+            wifi = None if WINDOWS else wifi_connection()
             address = wifi[1] if wifi else local_address()
             if not address or address.startswith("127."):
-                self.reply(503, b"Connect Ubuntu to Wi-Fi or turn on its hotspot first.")
+                self.reply(503, b"Connect the host computer to the local network first.")
                 return
             self.send_response(303)
             self.send_header("Location", f"/#pair/{address}/{self.server.token}")
@@ -202,13 +228,19 @@ class Handler(BaseHTTPRequestHandler):
         with self.server.lock:
             if self.server.native:
                 try:
-                    subprocess.run(
-                        ["wl-copy", "--type", TEXT_TYPE.replace(" ", "") if is_text else mime],
-                        input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        timeout=4, check=True,
-                    )
+                    if self.server.windows_clipboard:
+                        self.server.windows_clipboard.write(mime, data)
+                    else:
+                        subprocess.run(
+                            ["wl-copy", "--type", TEXT_TYPE.replace(" ", "") if is_text else mime],
+                            input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            timeout=4, check=True,
+                        )
+                except ValueError as error:
+                    self.reply(400, str(error).encode("utf-8"))
+                    return
                 except (OSError, subprocess.SubprocessError):
-                    self.reply(503, b"Could not write to the Ubuntu clipboard.")
+                    self.reply(503, f"Could not write to the {DESKTOP} clipboard.".encode())
                     return
             else:
                 self.server.inbox[PEERS[peer]] = (TEXT_TYPE if is_text else mime, data)
@@ -264,7 +296,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--native", action="store_true", help="use wl-clipboard on Ubuntu")
+    parser.add_argument("--native", action="store_true", help="use the Windows or Wayland system clipboard")
+    parser.add_argument("--open-pairing", action="store_true", help="show the pairing page at launch")
     parser.add_argument("--pairing-file", type=Path, help="read a persistent pairing token from this file")
     parser.add_argument("--watch-wifi", action="store_true", help="open the device pairing page when Wi-Fi changes")
     parser.add_argument("--cert", help="PEM certificate for HTTPS")
@@ -272,11 +305,17 @@ def main():
     args = parser.parse_args()
     if bool(args.cert) != bool(args.key):
         parser.error("--cert and --key must be supplied together")
+    if args.open_pairing and (args.bind != "0.0.0.0" or args.cert):
+        parser.error("--open-pairing requires an HTTP bridge listening on all IPv4 addresses")
     if args.watch_wifi and (args.bind != "0.0.0.0" or args.cert):
         parser.error("--watch-wifi requires an HTTP bridge listening on all IPv4 addresses")
     if args.watch_wifi and not all(shutil.which(name) for name in ("nmcli", "gio")):
         parser.error("--watch-wifi requires nmcli and gio")
-    if args.native and not all(shutil.which(name) for name in ("wl-paste", "wl-copy")):
+    if WINDOWS and (find_spec("qrcode") is None or args.native and find_spec("PIL") is None):
+        parser.error("install Windows dependencies with py -3 -m pip install -r requirements-windows.txt")
+    if args.native and WINDOWS and not shutil.which("powershell.exe"):
+        parser.error("--native requires Windows PowerShell")
+    if args.native and not WINDOWS and not all(shutil.which(name) for name in ("wl-paste", "wl-copy")):
         parser.error("--native requires wl-clipboard. Install it with sudo apt install wl-clipboard.")
     try:
         token = args.pairing_file.read_text(encoding="ascii").strip() if args.pairing_file else None
@@ -293,8 +332,10 @@ def main():
             address = args.bind if args.bind != "0.0.0.0" else local_address()
             if not args.native:
                 desktop = "127.0.0.1" if scheme == "http" and args.bind == "0.0.0.0" else address
-                print(f"Ubuntu: {scheme}://{desktop or 'UBUNTU-IP'}:{port}/#ubuntu/{bridge.token}", flush=True)
-            print(f"Device: {scheme}://{address or 'UBUNTU-IP'}:{port}/#device/{bridge.token}", flush=True)
+                print(f"{DESKTOP}: {scheme}://{desktop or 'HOST-IP'}:{port}/#ubuntu/{bridge.token}", flush=True)
+            print(f"Device: {scheme}://{address or 'HOST-IP'}:{port}/#device/{bridge.token}", flush=True)
+            if args.open_pairing:
+                Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{port}/pairing",), daemon=True).start()
             if scheme == "http":
                 print("HTTP sends clipboard content unencrypted. Use a trusted network.", flush=True)
             print("Press Ctrl+C to stop.", flush=True)
