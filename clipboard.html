@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipboard Link</title>
+<style>
+  :root { color-scheme: light dark; font: 17px system-ui, sans-serif; }
+  body { margin: 0; background: light-dark(#eef3ef, #141c18); color: light-dark(#182a22, #e8f3ed); }
+  main { max-width: 39rem; margin: 8vh auto; padding: 0 1.2rem; }
+  h1 { font-size: clamp(2.2rem, 7vw, 3.5rem); letter-spacing: -.06em; margin: 0 0 .35rem; }
+  p { line-height: 1.5; }
+  label { display: block; font-weight: 650; margin-bottom: .5rem; }
+  textarea { box-sizing: border-box; width: 100%; min-height: 13rem; resize: vertical;
+    padding: 1rem; font: inherit; border-radius: .8rem; border: 1px solid #82968a; }
+  .actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
+  button { font: inherit; font-weight: 650; padding: .7rem .9rem; border-radius: .6rem;
+    border: 1px solid #82968a; cursor: pointer; }
+  #send { background: #216649; color: white; border-color: #216649; }
+  button:disabled { opacity: .55; cursor: default; }
+  #preview { display: block; max-width: 100%; max-height: 55vh; margin-top: .75rem; }
+  [hidden] { display: none !important; }
+  #save { align-self: center; padding: .7rem .3rem; color: inherit; }
+  #pair-link { width: 100%; box-sizing: border-box; font: inherit; padding: .7rem; margin-bottom: .65rem; }
+  #pair-qr { display: block; width: min(100%, 19rem); aspect-ratio: 1; margin: 0 auto 1rem; }
+</style>
+<main>
+  <h1>Clipboard Link</h1>
+  <p id="directions">Open the pairing link printed by Ubuntu.</p>
+  <section id="pairing" hidden>
+    <img id="pair-qr" alt="QR code for the iPad pairing link" hidden>
+    <label for="pair-link">iPad pairing link</label>
+    <input id="pair-link" type="text" readonly>
+    <button id="copy-link">Copy link</button>
+  </section>
+  <section id="transfer">
+  <label for="clip">Clipboard text</label>
+  <textarea id="clip" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+  <img id="preview" alt="Clipboard image" hidden>
+  <div class="actions">
+    <input id="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    <button id="choose" disabled>Choose image</button>
+    <button id="clear" hidden>Remove image</button>
+    <button id="send" disabled>Send</button>
+    <button id="receive" disabled>Receive</button>
+    <button id="copy" disabled>Copy text</button>
+    <a id="save" hidden>Save image</a>
+  </div>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+  const [device, token, pairingToken] = location.hash.slice(1).split('/');
+  const clip = document.querySelector('#clip');
+  const status = document.querySelector('#status');
+  const send = document.querySelector('#send');
+  const receive = document.querySelector('#receive');
+  const copy = document.querySelector('#copy');
+  const picker = document.querySelector('#image');
+  const choose = document.querySelector('#choose');
+  const clear = document.querySelector('#clear');
+  const preview = document.querySelector('#preview');
+  const save = document.querySelector('#save');
+  const extensions = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif'};
+  let image = null;
+  let imageURL = null;
+
+  if (device === 'pair' && location.hostname === '127.0.0.1'
+      && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(token || '')
+      && /^[A-Za-z0-9_-]{32}$/.test(pairingToken || '')) {
+    const link = document.querySelector('#pair-link');
+    document.querySelector('#transfer').hidden = true;
+    document.querySelector('#pairing').hidden = false;
+    document.querySelector('#directions').textContent =
+      'Connect your iPad to the same Wi-Fi, then scan this code with the Camera app.';
+    link.value = 'http://' + token + ':' + (location.port || '80') + '/#ipad/' + pairingToken;
+    fetch('/pairing-qr/' + token, {headers: {Authorization: 'Bearer ' + pairingToken}})
+      .then(response => {
+        if (!response.ok) throw new Error('QR code unavailable');
+        return response.blob();
+      })
+      .then(blob => {
+        const qr = document.querySelector('#pair-qr');
+        const url = URL.createObjectURL(blob);
+        qr.onload = () => { qr.hidden = false; URL.revokeObjectURL(url); };
+        qr.src = url;
+      })
+      .catch(() => {
+        document.querySelector('#directions').textContent =
+          'Open this link on an iPad connected to the same Wi-Fi.';
+      });
+    document.querySelector('#copy-link').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.value);
+        status.textContent = 'Link copied.';
+      } catch {
+        link.select();
+        status.textContent = 'Copy the selected link.';
+      }
+    };
+  } else if (['ubuntu', 'ipad'].includes(device) && /^[A-Za-z0-9_-]{32}$/.test(token || '')) {
+    const other = device === 'ubuntu' ? 'iPad' : 'Ubuntu';
+    document.querySelector('#directions').textContent =
+      'Paste text or an image, choose a photo, or receive from ' + other + '.';
+    send.textContent = 'Send to ' + other;
+    receive.textContent = 'Receive from ' + other;
+    const endpoint = '/clipboard/' + device;
+    const headers = {Authorization: 'Bearer ' + token};
+
+    function showImage(file) {
+      if (imageURL) URL.revokeObjectURL(imageURL);
+      image = file;
+      imageURL = file ? URL.createObjectURL(file) : null;
+      preview.hidden = save.hidden = clear.hidden = !file;
+      clip.hidden = Boolean(file);
+      copy.textContent = file ? 'Copy image' : 'Copy text';
+      if (file) {
+        preview.src = save.href = imageURL;
+        save.download = 'clipboard.' + extensions[file.type];
+      } else {
+        preview.removeAttribute('src');
+        save.removeAttribute('href');
+      }
+    }
+
+    function chooseImage(file) {
+      if (!Object.hasOwn(extensions, file.type)) {
+        status.textContent = 'Choose a PNG, JPEG, WebP or GIF image.';
+      } else if (file.size > 10 * 1024 * 1024 || file.size === 0) {
+        status.textContent = 'Choose an image up to 10 MiB.';
+      } else {
+        showImage(file);
+        status.textContent = 'Image ready to send.';
+      }
+    }
+
+    async function transfer(method) {
+      send.disabled = receive.disabled = choose.disabled = clear.disabled = copy.disabled = true;
+      clip.readOnly = true;
+      status.textContent = 'Connecting…';
+      try {
+        const options = {method, headers, redirect: 'error'};
+        if (method === 'POST') {
+          options.headers = {...headers, 'Content-Type': image ? image.type : 'text/plain; charset=utf-8'};
+          options.body = image || clip.value;
+        }
+        const response = await fetch(endpoint, options);
+        if (!response.ok) throw new Error((await response.text()) || 'Transfer failed.');
+        if (method === 'POST') {
+          status.textContent = 'Sent to ' + other + '.';
+        } else if (response.status === 204) {
+          status.textContent = 'Nothing received yet.';
+        } else if (Object.hasOwn(extensions, response.headers.get('Content-Type'))) {
+          showImage(await response.blob());
+          status.textContent = 'Image received. Copy or save it below.';
+        } else {
+          clip.value = await response.text();
+          showImage(null);
+          status.textContent = 'Received. Tap Copy text to use it in another app.';
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        clip.readOnly = false;
+        send.disabled = receive.disabled = choose.disabled = clear.disabled = copy.disabled = false;
+      }
+    }
+
+    send.onclick = () => transfer('POST');
+    receive.onclick = () => transfer('GET');
+    choose.onclick = () => picker.click();
+    picker.onchange = () => {
+      if (!choose.disabled && picker.files.length) chooseImage(picker.files[0]);
+      picker.value = '';
+    };
+    clear.onclick = () => {
+      showImage(null);
+      status.textContent = 'Image removed.';
+      clip.focus();
+    };
+    document.addEventListener('paste', event => {
+      const file = Array.from(event.clipboardData?.files || []).find(item => item.type.startsWith('image/'));
+      if (file && !choose.disabled) {
+        event.preventDefault();
+        chooseImage(file);
+      }
+    });
+
+    copy.onclick = async () => {
+      if (image) {
+        if (navigator.clipboard?.write && window.ClipboardItem) {
+          const source = image;
+          try {
+            const png = source.type === 'image/png' ? source : preview.decode().then(() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = preview.naturalWidth;
+              canvas.height = preview.naturalHeight;
+              canvas.getContext('2d').drawImage(preview, 0, 0);
+              return new Promise((resolve, reject) => {
+                canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not convert image.')));
+              });
+            });
+            await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
+            status.textContent = 'Image copied.';
+            return;
+          } catch {}
+        }
+        status.textContent = 'Touch and hold the preview to copy it, or tap Save image.';
+        return;
+      }
+      if (navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(clip.value);
+          status.textContent = 'Copied.';
+          return;
+        } catch {}
+      }
+      clip.focus();
+      clip.select();
+      clip.setSelectionRange(0, clip.value.length);
+      if (document.execCommand('copy')) {
+        status.textContent = 'Copied.';
+      } else {
+        status.textContent = 'Touch and hold the text, then choose Select All and Copy.';
+      }
+    };
+    send.disabled = receive.disabled = copy.disabled = choose.disabled = false;
+  }
+</script>
+</html>
