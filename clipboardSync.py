@@ -28,6 +28,13 @@ WINDOWS = sys.platform == "win32"
 DESKTOP = "Windows" if WINDOWS else "Ubuntu"
 
 
+def image_size_alert(size):
+    return (
+        f"Image is too large ({size:,} bytes). "
+        f"The limit is 10 MiB ({IMAGE_LIMIT:,} bytes)."
+    ).encode("utf-8")
+
+
 def pairing_qr(link):
     if WINDOWS:
         import qrcode
@@ -159,7 +166,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             mime, data = payload
         if len(data) > (LIMIT if mime == TEXT_TYPE else IMAGE_LIMIT):
-            self.reply(413, b"Clipboard limit is 256 KiB for text or 10 MiB for images.")
+            message = b"Clipboard text exceeds 256 KiB." if mime == TEXT_TYPE else image_size_alert(len(data))
+            self.reply(413, message)
             return
         self.reply(200, data, mime)
 
@@ -211,8 +219,12 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self.reply(411)
             return
-        if not 0 <= size <= (LIMIT if is_text else IMAGE_LIMIT):
-            self.reply(413, b"Clipboard limit is 256 KiB for text or 10 MiB for images.")
+        if size < 0:
+            self.reply(400, b"Invalid clipboard transfer size.")
+            return
+        if size > (LIMIT if is_text else IMAGE_LIMIT):
+            message = b"Clipboard text exceeds 256 KiB." if is_text else image_size_alert(size)
+            self.reply(413, message)
             return
         data = self.rfile.read(size)
         if len(data) != size or (not is_text and not data):

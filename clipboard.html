@@ -22,6 +22,8 @@
   #save { align-self: center; padding: .7rem .3rem; color: inherit; }
   #pair-link { width: 100%; box-sizing: border-box; font: inherit; padding: .7rem; margin-bottom: .65rem; }
   #pair-qr { display: block; width: min(100%, 19rem); aspect-ratio: 1; margin: 0 auto 1rem; }
+  #transfer-alert:not(:empty) { padding: .75rem 1rem; border: 1px solid currentColor;
+    border-radius: .6rem; color: light-dark(#9d261c, #ffb4ab); }
 </style>
 <main>
   <h1>Clipboard Link</h1>
@@ -47,11 +49,13 @@
   </div>
   </section>
   <p id="status" role="status" aria-live="polite"></p>
+  <p id="transfer-alert" role="alert"></p>
 </main>
 <script>
   const [device, token, pairingToken] = location.hash.slice(1).split('/');
   const clip = document.querySelector('#clip');
   const status = document.querySelector('#status');
+  const transferAlert = document.querySelector('#transfer-alert');
   const send = document.querySelector('#send');
   const receive = document.querySelector('#receive');
   const copy = document.querySelector('#copy');
@@ -61,6 +65,7 @@
   const preview = document.querySelector('#preview');
   const save = document.querySelector('#save');
   const extensions = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif'};
+  const imageLimit = 10 * 1024 * 1024;
   let image = null;
   let imageURL = null;
 
@@ -123,10 +128,14 @@
     }
 
     function chooseImage(file) {
+      status.textContent = transferAlert.textContent = '';
       if (!Object.hasOwn(extensions, file.type)) {
-        status.textContent = 'Choose a PNG, JPEG, WebP or GIF image.';
-      } else if (file.size > 10 * 1024 * 1024 || file.size === 0) {
-        status.textContent = 'Choose an image up to 10 MiB.';
+        transferAlert.textContent = 'Choose a PNG, JPEG, WebP or GIF image.';
+      } else if (file.size > imageLimit) {
+        transferAlert.textContent = 'Image is too large (' + file.size.toLocaleString('en-US') +
+          ' bytes). The limit is 10 MiB (' + imageLimit.toLocaleString('en-US') + ' bytes).';
+      } else if (file.size === 0) {
+        transferAlert.textContent = 'This image is empty.';
       } else {
         showImage(file);
         status.textContent = 'Image ready to send.';
@@ -136,6 +145,7 @@
     async function transfer(method) {
       send.disabled = receive.disabled = choose.disabled = clear.disabled = copy.disabled = true;
       clip.readOnly = true;
+      transferAlert.textContent = '';
       status.textContent = 'Connecting…';
       try {
         const options = {method, headers, redirect: 'error'};
@@ -158,7 +168,8 @@
           status.textContent = 'Received. Tap Copy text to use it in another app.';
         }
       } catch (error) {
-        status.textContent = error.message;
+        status.textContent = '';
+        transferAlert.textContent = error.message;
       } finally {
         clip.readOnly = false;
         send.disabled = receive.disabled = choose.disabled = clear.disabled = copy.disabled = false;
@@ -174,6 +185,7 @@
     };
     clear.onclick = () => {
       showImage(null);
+      transferAlert.textContent = '';
       status.textContent = 'Image removed.';
       clip.focus();
     };
