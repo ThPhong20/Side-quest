@@ -41,7 +41,23 @@ start-windows.cmd
 
 After installing the dependencies, you can double-click **start-windows.cmd**. It uses Windows PowerShell to read and write the Windows clipboard and opens the QR code in your default browser. If Windows Firewall prompts for access, allow it on a trusted **Private** network. Keep the launcher window open while transferring.
 
-Copy text or an image on Windows, then select **Receive from Windows** on the paired device. Select **Send to Windows** to put text or an image directly on the PC's clipboard. Windows clipboard images are transferred as PNG. For launch at sign-in, place a shortcut to **start-windows.cmd** in the folder opened by `shell:startup`.
+Copy text or an image on Windows, then select **Receive from Windows** on the paired device. Select **Send to Windows** to put text or an image directly on the PC's clipboard. Windows clipboard images are transferred as PNG.
+
+### Start at Windows sign-in
+
+After installing the dependencies, run this once from the project folder:
+
+```bat
+py -3 windows_startup.py
+```
+
+Clipboard Link starts in the background when you sign in to your Windows account and opens the pairing QR page once the network is ready. Setup applies to your account and needs no administrator access. If you move the project, rerun the command from its new location. If you previously added a shortcut in `shell:startup`, remove it to avoid launching two instances.
+
+To turn automatic startup off:
+
+```bat
+py -3 windows_startup.py --disable
+```
 
 ## Options
 

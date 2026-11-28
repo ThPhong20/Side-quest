@@ -170,9 +170,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
             return
         if self.path == "/pairing":
-            wifi = None if WINDOWS else wifi_connection()
-            address = wifi[1] if wifi else local_address()
-            if not address or address.startswith("127."):
+            address = pairing_address()
+            if not address:
                 self.reply(503, b"Connect the host computer to the local network first.")
                 return
             self.send_response(303)
@@ -276,6 +275,38 @@ def wifi_connection():
     return None
 
 
+def pairing_address():
+    wifi = None if WINDOWS else wifi_connection()
+    address = wifi[1] if wifi else local_address()
+    if address:
+        ip = IPv4Address(address)
+        if not (ip.is_loopback or ip.is_link_local or ip.is_unspecified):
+            return address
+    return None
+
+
+def open_startup_pairing(port, stopped):
+    # At desktop sign-in, the session can start before Wi-Fi gets an address.
+    page = f"http://127.0.0.1:{port}/pairing"
+    gio = None if WINDOWS else shutil.which("gio")
+    reported_failure = False
+    while not stopped.wait(3):
+        if pairing_address() is None:
+            continue
+        try:
+            if gio:
+                subprocess.run([gio, "open", page], timeout=10, check=True)
+            elif not webbrowser.open(page):
+                raise OSError("No default browser accepted the pairing page")
+        except (OSError, subprocess.SubprocessError):
+            if not reported_failure:
+                print("Clipboard Link could not open the startup pairing page. Retrying.", file=sys.stderr)
+                reported_failure = True
+        else:
+            print("Clipboard Link handed the startup pairing page to the default browser.", file=sys.stderr)
+            return
+
+
 def watch_wifi(bridge, stopped):
     previous = None
     while not stopped.is_set():
@@ -334,12 +365,12 @@ def main():
                 desktop = "127.0.0.1" if scheme == "http" and args.bind == "0.0.0.0" else address
                 print(f"{DESKTOP}: {scheme}://{desktop or 'HOST-IP'}:{port}/#ubuntu/{bridge.token}", flush=True)
             print(f"Device: {scheme}://{address or 'HOST-IP'}:{port}/#device/{bridge.token}", flush=True)
-            if args.open_pairing:
-                Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{port}/pairing",), daemon=True).start()
             if scheme == "http":
                 print("HTTP sends clipboard content unencrypted. Use a trusted network.", flush=True)
             print("Press Ctrl+C to stop.", flush=True)
             stopped = Event()
+            if args.open_pairing:
+                Thread(target=open_startup_pairing, args=(port, stopped), daemon=True).start()
             if args.watch_wifi:
                 Thread(target=watch_wifi, args=(bridge, stopped), daemon=True).start()
             try:
